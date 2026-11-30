@@ -6,7 +6,7 @@
 # registry-proxy.engineering.redhat.com, which does not resolve publicly; set the
 # repository variable BASE_IMAGE_REPO to that name if you prefer it there.
 BASE_IMAGE_REPO ?= $(or $(BASE_IMAGE_REPO_OVERRIDE),brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8)
-BASE_IMAGE_TAG ?= 1.26.0-79
+BASE_IMAGE_TAG ?= 1.26.0-84
 BUILD_INFO ?= 001
 IMAGE_NAME ?= apicast-cloud-hosted
 DOCKER ?= docker
