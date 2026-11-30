@@ -21,4 +21,9 @@ COPY src src
 
 RUN rover install
 
+# `make busted` runs the image as uid 1001 and installs the test dependencies into
+# lua_modules at run time. The tree is created by root above, so hand it over.
+RUN chown -R 1001:0 /opt/app-root/src/lua_modules && \
+    chmod -R g+w /opt/app-root/src/lua_modules
+
 CMD ["bin/apicast"]
