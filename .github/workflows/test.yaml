@@ -16,19 +16,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Preflight - base image credentials
+      - name: Preflight - Brew pull secret
         run: |
           ref=$(make -s base-image-ref)
           echo "base image: $ref"
-          if [ -z "${RH_USER}" ]; then
-            echo "::error::RH_REGISTRY_USER/RH_REGISTRY_PASSWORD are not set and the build pulls ${ref}. Add secrets for an account that can read the APIcast product image."
+          if [ -z "${BREW_PULL_SECRET}" ]; then
+            echo "::error::BREW_PULL_SECRET is not set and the build pulls ${ref}. It must hold the docker config for brew.registry.redhat.io."
             exit 1
           fi
 
-      - name: Login to the base image registry
+      - name: Configure the Brew pull secret
         run: |
-          host=$(make -s base-image-ref | cut -d/ -f1)
-          printf '%s' "${RH_PASSWORD}" | docker login "${host}" -u "${RH_USER}" --password-stdin
+          mkdir -p "${HOME}/.docker"
+          printf '%s' "${BREW_PULL_SECRET}" > "${HOME}/.docker/config.json"
+          chmod 600 "${HOME}/.docker/config.json"
 
       - name: Login to Quay.io
         uses: docker/login-action@v3
@@ -53,19 +54,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Preflight - base image credentials
+      - name: Preflight - Brew pull secret
         run: |
           ref=$(make -s base-image-ref)
           echo "base image: $ref"
-          if [ -z "${RH_USER}" ]; then
-            echo "::error::RH_REGISTRY_USER/RH_REGISTRY_PASSWORD are not set and the build pulls ${ref}. Add secrets for an account that can read the APIcast product image."
+          if [ -z "${BREW_PULL_SECRET}" ]; then
+            echo "::error::BREW_PULL_SECRET is not set and the build pulls ${ref}. It must hold the docker config for brew.registry.redhat.io."
             exit 1
           fi
 
-      - name: Login to the base image registry
+      - name: Configure the Brew pull secret
         run: |
-          host=$(make -s base-image-ref | cut -d/ -f1)
-          printf '%s' "${RH_PASSWORD}" | docker login "${host}" -u "${RH_USER}" --password-stdin
+          mkdir -p "${HOME}/.docker"
+          printf '%s' "${BREW_PULL_SECRET}" > "${HOME}/.docker/config.json"
+          chmod 600 "${HOME}/.docker/config.json"
 
       - name: Login to Quay.io
         uses: docker/login-action@v3

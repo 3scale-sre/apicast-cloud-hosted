@@ -103,16 +103,19 @@ without credentials for it.
 
 | Secret | Used for |
 |---|---|
-| `RH_REGISTRY_USER`, `RH_REGISTRY_PASSWORD` | pulling the base image from the engineering registry |
+| `BREW_PULL_SECRET` | pulling the base image from the engineering registry |
 | `REGISTRY_USER`, `REGISTRY_PASSWORD` | pushing to `quay.io/3scale-sre` |
+
+`BREW_PULL_SECRET` holds a docker config for `brew.registry.redhat.io`, not a
+username/password pair; the workflows write it to `~/.docker/config.json`. One credential
+works for every image built from an `rh-osbs` base.
 
 The former `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets are no longer used; they held
 quay credentials and are superseded by `REGISTRY_USER` / `REGISTRY_PASSWORD`.
 
-The engineering image is **not** in the standard Red Hat pull secret that
-`console.redhat.com` hands out (that one covers `registry.redhat.io`, `quay.io`,
-`registry.connect.redhat.com` and `cloud.openshift.com`). Reading it requires an account with
-access to the `rh-osbs` namespace.
+The engineering registry is not reachable with the standard Red Hat pull secret that
+`console.redhat.com` hands out, so a credential with access to the `rh-osbs` namespace is
+required; it is provided as `BREW_PULL_SECRET`.
 
 ## Images
 
