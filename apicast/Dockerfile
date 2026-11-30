@@ -37,6 +37,26 @@ RUN chown -R 1001:0 /opt/app-root/src/lua_modules && \
 # Image that is published: production dependencies only. Last stage, so it is the default.
 FROM common AS production
 
+# Strip the build toolchain. It is only needed to compile the rocks and install the perl
+# dependencies, and every package present is a package that can be signalled for a CVE.
+#
+# `make` deliberately stays: the base image's `perl` metapackage requires it through
+# perl-ExtUtils-MakeMaker and openresty-resty requires that metapackage, so removing make
+# takes ~125 perl packages and resty with it. Dropping `git` is safe because the metapackage
+# keeps perl-interpreter in place, which `bin/apicast` needs.
+RUN dnf -y --disablerepo='*' remove gcc git libyaml-devel perl-App-cpanminus && \
+    dnf clean all -y && rm -rf /var/cache/dnf
+
+# Guard: fail the build if the toolchain comes back or if the runtime went missing.
+RUN set -eux; \
+    for p in gcc git libyaml-devel perl-App-cpanminus; do \
+      if rpm -q "$p" >/dev/null 2>&1; then echo "FATAL: build-only package shipped: $p"; exit 1; fi; \
+    done; \
+    for p in perl-interpreter openresty-resty libyaml; do \
+      rpm -q "$p" >/dev/null || { echo "FATAL: required package missing: $p"; exit 1; }; \
+    done; \
+    echo "no build-only packages present"
+
 RUN chown -R 1001:0 /opt/app-root/src/lua_modules
 
 CMD ["bin/apicast"]

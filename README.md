@@ -105,13 +105,23 @@ Each image is built in two profiles from the same Dockerfile:
 
 | Target | Contents | Used by |
 |---|---|---|
-| `build` (`--target production`, default) | the `production` Roverfile group only — no `busted`, `luacov`, `ldoc`, `lua-resty-repl`, `fifo`, and no `t/` | `make push`, published images |
+| `build` (`--target production`, default) | the `production` Roverfile group only, the build toolchain removed, and no `t/` | `make push`, published images |
 | `build-dev` (`--target dev`) | production plus the `testing`/`development` groups and the test suite | `make test`, `make prove`, `make busted` |
 
 The base Roverfile declares all three groups and `rover install` installs every one of them
 by default, so without the split the gateway image ships test tooling it never uses. The
 production image is verified to start (`bin/apicast --test --lazy`) with the production group
 alone.
+
+The production stage also removes `gcc`, `git`, `libyaml-devel` and `perl-App-cpanminus`,
+which drops the image from 394 to 367 RPMs — every package present is a package that can be
+signalled for a CVE. `make` stays on purpose: the base image's `perl` metapackage requires it
+(via perl-ExtUtils-MakeMaker) and `openresty-resty` requires that metapackage, so removing it
+takes ~125 perl packages and `resty` with it. A build guard fails if the toolchain returns or
+if `perl-interpreter`, `openresty-resty` or `libyaml` goes missing.
+
+Note this changes what the image *contains*, not its compressed size: removing packages in a
+later layer leaves whiteouts, so the image does not get smaller.
 
 ## Required repository secrets
 
