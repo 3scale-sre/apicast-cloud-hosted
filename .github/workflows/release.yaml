@@ -11,10 +11,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      # Optional override for the base image registry host. The Makefile default is the
-      # internal engineering name; set the BASE_IMAGE_REPO repository variable to
-      # brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8 where the
-      # internal name does not resolve.
+      # Optional override for the base image registry host. The Makefile default is
+      # brew.registry.redhat.io; set the BASE_IMAGE_REPO repository variable to
+      # registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicast-gateway-rhel8
+      # to pull through the internal name instead.
       BASE_IMAGE_REPO_OVERRIDE: ${{ vars.BASE_IMAGE_REPO }}
       RH_USER: ${{ secrets.RH_REGISTRY_USER }}
       RH_PASSWORD: ${{ secrets.RH_REGISTRY_PASSWORD }}

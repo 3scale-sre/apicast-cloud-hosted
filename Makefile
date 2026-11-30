@@ -1,11 +1,11 @@
-# Base image the derived images (apicast and mapping-service) are built on. It is the
-# APIcast product image as built by engineering.
+# Base image the derived images (apicast and mapping-service) are built on: the APIcast
+# product image as built by engineering (OSBS/brew, rh-osbs namespace).
 #
-# registry-proxy.engineering.redhat.com is an internal name: it does not resolve from
-# GitHub-hosted runners or from an un-VPN'd workstation. The same backend is reachable as
-# brew.registry.redhat.io, so set the repository variable BASE_IMAGE_REPO to that alias
-# wherever the internal name does not resolve. Nothing else changes.
-BASE_IMAGE_REPO ?= $(or $(BASE_IMAGE_REPO_OVERRIDE),registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicast-gateway-rhel8)
+# The default is the publicly resolvable name so builds work from GitHub-hosted runners.
+# On the corporate network the same backend is also served as
+# registry-proxy.engineering.redhat.com, which does not resolve publicly; set the
+# repository variable BASE_IMAGE_REPO to that name if you prefer it there.
+BASE_IMAGE_REPO ?= $(or $(BASE_IMAGE_REPO_OVERRIDE),brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8)
 BASE_IMAGE_TAG ?= 1.26.0-84
 BUILD_INFO ?= 001
 IMAGE_NAME ?= apicast-cloud-hosted

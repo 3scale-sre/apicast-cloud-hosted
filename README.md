@@ -81,17 +81,19 @@ variables in the top-level `Makefile` control it:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BASE_IMAGE_REPO` | `registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicast-gateway-rhel8` | engineering registry (internal name) |
+| `BASE_IMAGE_REPO` | `brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8` | engineering build registry (`rh-osbs`) |
 | `BASE_IMAGE_TAG` | `1.26.0-84` | the engineering build to derive from |
 | `REGISTRY` | `quay.io/3scale-sre` | where the derived images are pushed |
 
-`registry-proxy.engineering.redhat.com` is an **internal name**: it does not resolve from
-GitHub-hosted runners or from an un-VPN'd workstation. The same registry backend is reachable
-as `brew.registry.redhat.io`, so where the internal name does not resolve set the repository
-variable `BASE_IMAGE_REPO`:
+The images come from **OSBS/brew**, i.e. the `/rh-osbs` namespace, which is the same source
+the 3scale SaaS clusters already pull product images from. `brew.registry.redhat.io` is the
+publicly resolvable name of that registry, so it is the default and works from
+GitHub-hosted runners. On the corporate network the same backend is also served as
+`registry-proxy.engineering.redhat.com`, which has no public DNS record; to use it, set the
+repository variable `BASE_IMAGE_REPO`:
 
 ```
-BASE_IMAGE_REPO=brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8
+BASE_IMAGE_REPO=registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicast-gateway-rhel8
 ```
 
 `make base-image-ref` prints the effective base reference, and both workflows refuse to run
