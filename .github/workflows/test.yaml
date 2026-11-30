@@ -11,8 +11,8 @@ jobs:
     env:
       BUILD_INFO: local
       BASE_IMAGE_REPO_OVERRIDE: ${{ vars.BASE_IMAGE_REPO }}
-      RH_USER: ${{ secrets.RH_REGISTRY_USER }}
-      RH_PASSWORD: ${{ secrets.RH_REGISTRY_PASSWORD }}
+      # Single shared Brew credential: the docker config for brew.registry.redhat.io.
+      BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,8 +49,8 @@ jobs:
     env:
       BUILD_INFO: local
       BASE_IMAGE_REPO_OVERRIDE: ${{ vars.BASE_IMAGE_REPO }}
-      RH_USER: ${{ secrets.RH_REGISTRY_USER }}
-      RH_PASSWORD: ${{ secrets.RH_REGISTRY_PASSWORD }}
+      # Single shared Brew credential: the docker config for brew.registry.redhat.io.
+      BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
     steps:
       - uses: actions/checkout@v4
 
