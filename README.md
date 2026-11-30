@@ -99,6 +99,20 @@ BASE_IMAGE_REPO=registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicas
 `make base-image-ref` prints the effective base reference, and both workflows refuse to run
 without credentials for it.
 
+## Build targets
+
+Each image is built in two profiles from the same Dockerfile:
+
+| Target | Contents | Used by |
+|---|---|---|
+| `build` (`--target production`, default) | the `production` Roverfile group only — no `busted`, `luacov`, `ldoc`, `lua-resty-repl`, `fifo`, and no `t/` | `make push`, published images |
+| `build-dev` (`--target dev`) | production plus the `testing`/`development` groups and the test suite | `make test`, `make prove`, `make busted` |
+
+The base Roverfile declares all three groups and `rover install` installs every one of them
+by default, so without the split the gateway image ships test tooling it never uses. The
+production image is verified to start (`bin/apicast --test --lazy`) with the production group
+alone.
+
 ## Required repository secrets
 
 | Secret | Used for |

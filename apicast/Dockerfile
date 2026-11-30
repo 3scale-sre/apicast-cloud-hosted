@@ -1,5 +1,5 @@
 ARG IMAGE
-FROM ${IMAGE}
+FROM ${IMAGE} AS common
 
 USER root
 WORKDIR /opt/app-root/src/
@@ -15,14 +15,28 @@ RUN cpanm --notest --installdeps /opt/app-root/src/ || exit 0
 # NOTE: the base image ships Roverfile/Roverfile.lock that install the apicast rockspec
 # and its dependencies. Overwriting them installs only the SaaS extra and leaves
 # lua_modules without the apicast modules, so `bin/apicast --test` cannot start.
-# The SaaS-only rock is added additively instead.
 COPY policies policies
-COPY t t
 COPY config config
 
 RUN git config --global url.https://github.com/.insteadOf git://github.com/
-RUN rover install
+# Only the production group: the base Roverfile also declares testing (busted, luacov,
+# jsonschema) and development (ldoc, lua-resty-repl, fifo) groups, which must not ship.
+RUN rover install --only production
 
 ENV APICAST_LOADED_ENVIRONMENTS=cloud_hosted
+
+# Image used by the test targets: production dependencies plus the testing and
+# development groups, and the Perl test suite.
+FROM common AS dev
+
+COPY t t
+RUN rover install
+RUN chown -R 1001:0 /opt/app-root/src/lua_modules && \
+    chmod -R g+w /opt/app-root/src/lua_modules
+
+# Image that is published: production dependencies only. Last stage, so it is the default.
+FROM common AS production
+
+RUN chown -R 1001:0 /opt/app-root/src/lua_modules
 
 CMD ["bin/apicast"]
