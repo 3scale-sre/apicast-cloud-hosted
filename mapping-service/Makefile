@@ -3,29 +3,35 @@
 include ../Makefile
 
 IMAGE_TAG ?= mapping-service-$(BASE_IMAGE_TAG)-$(BUILD_INFO)
+DEV_IMAGE_TAG ?= $(IMAGE_TAG)-dev
+LOCAL_IMAGE_NAME_DEV ?= $(IMAGE_NAME):$(DEV_IMAGE_TAG)
+
 
 help: ## Print this help
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## build the image
-	$(DOCKER) build --build-arg IMAGE=$(BASE_IMAGE_REPO):$(BASE_IMAGE_TAG) -t $(LOCAL_IMAGE_NAME) .
+build: ## build the published image (production dependencies only)
+	$(DOCKER) build --build-arg IMAGE=$(BASE_IMAGE_REPO):$(BASE_IMAGE_TAG) --target production -t $(LOCAL_IMAGE_NAME) .
 
-test: build ## Run the image
-	docker run --rm $(LOCAL_IMAGE_NAME) bin/apicast --test --lazy
+build-dev: ## build the image with the testing/development dependency groups
+	$(DOCKER) build --build-arg IMAGE=$(BASE_IMAGE_REPO):$(BASE_IMAGE_TAG) --target dev -t $(LOCAL_IMAGE_NAME_DEV) .
 
-prove: build ## Run mapping-service tests
+test: build-dev ## Run the image
+	$(DOCKER) run --rm $(LOCAL_IMAGE_NAME_DEV) bin/apicast --test --lazy
+
+prove: build-dev ## Run mapping-service tests
 	$(DOCKER) run --rm \
 		-e TEST_NGINX_BINARY=openresty \
 		-e TEST_NGINX_SERVROOT=/tmp/servroot \
 		-e TEST_NGINX_CLIENT_PORT=8093 \
-		$(LOCAL_IMAGE_NAME) prove
+		$(LOCAL_IMAGE_NAME_DEV) prove
 
-busted: build ## Run lua tests in the $(S2I_OPENRESTY_IMAGE) image
+busted: build-dev ## Run lua tests in the $(S2I_OPENRESTY_IMAGE) image
 	docker run --rm -u $(shell id -u)  \
 		-v ./spec:/opt/app-root/src/spec \
 		-v ./.busted:/opt/app-root/src/.busted \
 		-v ./bin:/opt/app-root/src/bin/ \
-		$(LOCAL_IMAGE_NAME) \
+		$(LOCAL_IMAGE_NAME_DEV) \
 		sh -c \
 			"git config --global url.https://github.com/.insteadOf git://github.com/ && \
 			rover install && \

@@ -1,0 +1,99 @@
+name: bump-base-image
+
+# Watches the APIcast image that engineering builds and opens a pull request that moves
+# BASE_IMAGE_TAG to the newest build. Merging that PR is what triggers `release.yaml`, so
+# building stays entirely inside this repository and the deployment automation elsewhere
+# only ever sees a published image.
+
+on:
+  schedule:
+    # Daily. Product builds appear a few times per quarter, so this keeps the pull
+    # request current without polling the registry every hour.
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    env:
+      BREW_REPO: brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8
+      BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preflight - Brew pull secret
+        run: |
+          if [ -z "${BREW_PULL_SECRET}" ]; then
+            echo "::error::BREW_PULL_SECRET is not set; it must hold the docker config for brew.registry.redhat.io."
+            exit 1
+          fi
+          mkdir -p "${HOME}/.docker"
+          printf '%s' "${BREW_PULL_SECRET}" > "${HOME}/.docker/config.json"
+          chmod 600 "${HOME}/.docker/config.json"
+
+      - name: Find the newest base image
+        id: latest
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq skopeo
+
+          tags=$(skopeo list-tags --authfile "${HOME}/.docker/config.json" "docker://${BREW_REPO}" \
+            | jq -r '.Tags[]' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$' \
+            | sort -V || true)
+          if [ -z "${tags}" ]; then
+            echo "::error::no release tags found in ${BREW_REPO}"
+            exit 1
+          fi
+          newest=$(printf '%s\n' "${tags}" | tail -1)
+          current=$(awk -F'=' '/^BASE_IMAGE_TAG[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
+
+          echo "newest=${newest}, currently pinned=${current}"
+          echo "tag=${newest}" >> "${GITHUB_OUTPUT}"
+          if [ "${newest}" = "${current}" ]; then
+            echo "up-to-date=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "up-to-date=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Open the bump pull request
+        if: steps.latest.outputs.up-to-date == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: |
+          set -eu
+          branch="bump/base-image-${TAG}"
+
+          if gh pr list --head "${branch}" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "a pull request for ${branch} is already open; nothing to do"
+            exit 0
+          fi
+
+          sed -i -E "s|^BASE_IMAGE_TAG[[:space:]]*\?=.*|BASE_IMAGE_TAG ?= ${TAG}|" Makefile
+          sed -i -E "s|^BUILD_INFO[[:space:]]*\?=.*|BUILD_INFO ?= 001|" Makefile
+
+          git config user.name  "3scale-robot"
+          git config user.email "3scale-operations@redhat.com"
+          git checkout -b "${branch}"
+          git add Makefile
+          git commit -m "build: bump APIcast base image to ${TAG}"
+
+          git push origin "${branch}"
+          gh pr create \
+            --base main \
+            --head "${branch}" \
+            --title "build: bump APIcast base image to ${TAG}" \
+            --body "Moves \`BASE_IMAGE_TAG\` to \`${TAG}\`, the newest build of
+          \`${BREW_REPO}\`.
+
+          \`BUILD_INFO\` is reset to \`001\` so the derived images get a fresh tag.
+
+          Merging this triggers \`release.yaml\`, which builds \`apicast\` and
+          \`mapping-service\` and pushes them to \`quay.io/3scale-sre/apicast-cloud-hosted\`.
+
+          Opened automatically by the \`bump-base-image\` workflow."

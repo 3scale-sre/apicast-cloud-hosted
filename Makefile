@@ -1,10 +1,21 @@
-BASE_IMAGE_REPO ?= quay.io/3scale/apicast-cloud-hosted
-BASE_IMAGE_TAG ?= 3scale2.14.3-1.24.0-94
+# Base image the derived images (apicast and mapping-service) are built on: the APIcast
+# product image as built by engineering (OSBS/brew, rh-osbs namespace).
+#
+# The default is the publicly resolvable name so builds work from GitHub-hosted runners.
+# On the corporate network the same backend is also served as
+# registry-proxy.engineering.redhat.com, which does not resolve publicly; set the
+# repository variable BASE_IMAGE_REPO to that name if you prefer it there.
+BASE_IMAGE_REPO ?= $(or $(BASE_IMAGE_REPO_OVERRIDE),brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8)
+BASE_IMAGE_TAG ?= 1.26.0-79
 BUILD_INFO ?= 001
 IMAGE_NAME ?= apicast-cloud-hosted
 DOCKER ?= docker
-REGISTRY ?= quay.io/3scale
+REGISTRY ?= quay.io/3scale-sre
 LOCAL_IMAGE_NAME ?= $(IMAGE_NAME):$(IMAGE_TAG)
+
+# Effective base image reference; used by the CI preflight.
+base-image-ref:
+	@echo $(BASE_IMAGE_REPO):$(BASE_IMAGE_TAG)
 
 get-new-release:
 	@hack/new-release.sh $(BASE_IMAGE_TAG)-$(BUILD_INFO)

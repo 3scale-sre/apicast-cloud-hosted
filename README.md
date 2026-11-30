@@ -66,14 +66,82 @@ There are two options to rebuild apicast-cloud-hosted images:
 
 Pipelines are configured in GitHub Actions. There are two workflows.
 
-* With every PR to the master branch, the test workflow will run.
-* With each push to master, the release workflow will run. It will create new apicast-cloud-hosted images and a new release in the repo if a release with the same name does not yet exist. The releases are named as `<apicast_productized_tag>-<build_info>`.
+* With every PR to the main branch, the test workflow will run.
+* With each push to main, the release workflow will run. It will create new apicast-cloud-hosted images and a new release in the repo if a release with the same name does not yet exist. The releases are named as `<apicast_productized_tag>-<build_info>`.
 
 Images are tagged as follows:
 
-* APIcast gateway: `quay.io/3scale/apicast-cloud-hosted:apicast-<apicast_productized_tag>-<build_info>`
-* Mapping Service: `quay.io/3scale/apicast-cloud-hosted:mapping-service-<apicast_productized_tag>-<build_info>`
+* APIcast gateway: `quay.io/3scale-sre/apicast-cloud-hosted:apicast-<base_image_tag>-<build_info>`
+* Mapping Service: `quay.io/3scale-sre/apicast-cloud-hosted:mapping-service-<base_image_tag>-<build_info>`
+
+## Base image
+
+Both images are built `FROM` the APIcast product image produced by engineering. Three
+variables in the top-level `Makefile` control it:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BASE_IMAGE_REPO` | `brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8` | engineering build registry (`rh-osbs`) |
+| `BASE_IMAGE_TAG` | `1.26.0-84` | the engineering build to derive from |
+| `REGISTRY` | `quay.io/3scale-sre` | where the derived images are pushed |
+
+The images come from **OSBS/brew**, i.e. the `/rh-osbs` namespace, which is the same source
+the 3scale SaaS clusters already pull product images from. `brew.registry.redhat.io` is the
+publicly resolvable name of that registry, so it is the default and works from
+GitHub-hosted runners. On the corporate network the same backend is also served as
+`registry-proxy.engineering.redhat.com`, which has no public DNS record; to use it, set the
+repository variable `BASE_IMAGE_REPO`:
+
+```
+BASE_IMAGE_REPO=registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicast-gateway-rhel8
+```
+
+`make base-image-ref` prints the effective base reference, and both workflows refuse to run
+without credentials for it.
+
+## Build targets
+
+Each image is built in two profiles from the same Dockerfile:
+
+| Target | Contents | Used by |
+|---|---|---|
+| `build` (`--target production`, default) | the `production` Roverfile group only, the build toolchain removed, and no `t/` | `make push`, published images |
+| `build-dev` (`--target dev`) | production plus the `testing`/`development` groups and the test suite | `make test`, `make prove`, `make busted` |
+
+The base Roverfile declares all three groups and `rover install` installs every one of them
+by default, so without the split the gateway image ships test tooling it never uses. The
+production image is verified to start (`bin/apicast --test --lazy`) with the production group
+alone.
+
+The production stage also removes `gcc`, `git`, `libyaml-devel` and `perl-App-cpanminus`,
+which drops the image from 394 to 367 RPMs — every package present is a package that can be
+signalled for a CVE. `make` stays on purpose: the base image's `perl` metapackage requires it
+(via perl-ExtUtils-MakeMaker) and `openresty-resty` requires that metapackage, so removing it
+takes ~125 perl packages and `resty` with it. A build guard fails if the toolchain returns or
+if `perl-interpreter`, `openresty-resty` or `libyaml` goes missing.
+
+Note this changes what the image *contains*, not its compressed size: removing packages in a
+later layer leaves whiteouts, so the image does not get smaller.
+
+## Required repository secrets
+
+| Secret | Used for |
+|---|---|
+| `BREW_PULL_SECRET` | pulling the base image from the engineering registry |
+| `REGISTRY_USER`, `REGISTRY_PASSWORD` | pushing to `quay.io/3scale-sre` |
+
+`BREW_PULL_SECRET` holds a docker config for `brew.registry.redhat.io`, not a
+username/password pair; the workflows write it to `~/.docker/config.json`. One credential
+works for every image built from an `rh-osbs` base.
+
+The former `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets are no longer used; they held
+quay credentials and are superseded by `REGISTRY_USER` / `REGISTRY_PASSWORD`.
+
+The engineering registry is not reachable with the standard Red Hat pull secret that
+`console.redhat.com` hands out, so a credential with access to the `rh-osbs` namespace is
+required; it is provided as `BREW_PULL_SECRET`.
 
 ## Images
 
-The apicast-cloud-hosted images are pushed to [quay.io/3scale/apicast-cloud-hosted](https://quay.io/repository/3scale/apicast-cloud-hosted?tab=tags). The images are built on top of the [APIcast productized image](https://quay.io/repository/3scale/rh-apicast?tab=tags&tag=latest).
+The apicast-cloud-hosted images are pushed to
+[quay.io/3scale-sre/apicast-cloud-hosted](https://quay.io/repository/3scale-sre/apicast-cloud-hosted?tab=tags).
