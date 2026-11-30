@@ -71,9 +71,48 @@ Pipelines are configured in GitHub Actions. There are two workflows.
 
 Images are tagged as follows:
 
-* APIcast gateway: `quay.io/3scale/apicast-cloud-hosted:apicast-<apicast_productized_tag>-<build_info>`
-* Mapping Service: `quay.io/3scale/apicast-cloud-hosted:mapping-service-<apicast_productized_tag>-<build_info>`
+* APIcast gateway: `quay.io/3scale-sre/apicast-cloud-hosted:apicast-<base_image_tag>-<build_info>`
+* Mapping Service: `quay.io/3scale-sre/apicast-cloud-hosted:mapping-service-<base_image_tag>-<build_info>`
+
+## Base image
+
+Both images are built `FROM` the APIcast product image produced by engineering. Three
+variables in the top-level `Makefile` control it:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BASE_IMAGE_REPO` | `registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicast-gateway-rhel8` | engineering registry (internal name) |
+| `BASE_IMAGE_TAG` | `1.26.0-84` | the engineering build to derive from |
+| `REGISTRY` | `quay.io/3scale-sre` | where the derived images are pushed |
+
+`registry-proxy.engineering.redhat.com` is an **internal name**: it does not resolve from
+GitHub-hosted runners or from an un-VPN'd workstation. The same registry backend is reachable
+as `brew.registry.redhat.io`, so where the internal name does not resolve set the repository
+variable `BASE_IMAGE_REPO`:
+
+```
+BASE_IMAGE_REPO=brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8
+```
+
+`make base-image-ref` prints the effective base reference, and both workflows refuse to run
+without credentials for it.
+
+## Required repository secrets
+
+| Secret | Used for |
+|---|---|
+| `RH_REGISTRY_USER`, `RH_REGISTRY_PASSWORD` | pulling the base image from the engineering registry |
+| `REGISTRY_USER`, `REGISTRY_PASSWORD` | pushing to `quay.io/3scale-sre` |
+
+The former `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets are no longer used; they held
+quay credentials and are superseded by `REGISTRY_USER` / `REGISTRY_PASSWORD`.
+
+The engineering image is **not** in the standard Red Hat pull secret that
+`console.redhat.com` hands out (that one covers `registry.redhat.io`, `quay.io`,
+`registry.connect.redhat.com` and `cloud.openshift.com`). Reading it requires an account with
+access to the `rh-osbs` namespace.
 
 ## Images
 
-The apicast-cloud-hosted images are pushed to [quay.io/3scale/apicast-cloud-hosted](https://quay.io/repository/3scale/apicast-cloud-hosted?tab=tags). The images are built on top of the [APIcast productized image](https://quay.io/repository/3scale/rh-apicast?tab=tags&tag=latest).
+The apicast-cloud-hosted images are pushed to
+[quay.io/3scale-sre/apicast-cloud-hosted](https://quay.io/repository/3scale-sre/apicast-cloud-hosted?tab=tags).

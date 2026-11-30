@@ -10,15 +10,32 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_INFO: local
+      BASE_IMAGE_REPO_OVERRIDE: ${{ vars.BASE_IMAGE_REPO }}
+      RH_USER: ${{ secrets.RH_REGISTRY_USER }}
+      RH_PASSWORD: ${{ secrets.RH_REGISTRY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+
+      - name: Preflight - base image credentials
+        run: |
+          ref=$(make -s base-image-ref)
+          echo "base image: $ref"
+          if [ -z "${RH_USER}" ]; then
+            echo "::error::RH_REGISTRY_USER/RH_REGISTRY_PASSWORD are not set and the build pulls ${ref}. Add secrets for an account that can read the APIcast product image."
+            exit 1
+          fi
+
+      - name: Login to the base image registry
+        run: |
+          host=$(make -s base-image-ref | cut -d/ -f1)
+          printf '%s' "${RH_PASSWORD}" | docker login "${host}" -u "${RH_USER}" --password-stdin
 
       - name: Login to Quay.io
-        uses: docker/login-action@v2
+        uses: docker/login-action@v3
         with:
           registry: quay.io
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ secrets.REGISTRY_USER }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
 
       - name: Build image
         run: cd apicast && make build
@@ -30,18 +47,35 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_INFO: local
+      BASE_IMAGE_REPO_OVERRIDE: ${{ vars.BASE_IMAGE_REPO }}
+      RH_USER: ${{ secrets.RH_REGISTRY_USER }}
+      RH_PASSWORD: ${{ secrets.RH_REGISTRY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+
+      - name: Preflight - base image credentials
+        run: |
+          ref=$(make -s base-image-ref)
+          echo "base image: $ref"
+          if [ -z "${RH_USER}" ]; then
+            echo "::error::RH_REGISTRY_USER/RH_REGISTRY_PASSWORD are not set and the build pulls ${ref}. Add secrets for an account that can read the APIcast product image."
+            exit 1
+          fi
+
+      - name: Login to the base image registry
+        run: |
+          host=$(make -s base-image-ref | cut -d/ -f1)
+          printf '%s' "${RH_PASSWORD}" | docker login "${host}" -u "${RH_USER}" --password-stdin
 
       - name: Login to Quay.io
-        uses: docker/login-action@v2
+        uses: docker/login-action@v3
         with:
           registry: quay.io
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ secrets.REGISTRY_USER }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
 
       - name: Build image
         run: cd mapping-service && make build
 
       - name: Test
-        run: cd mapping-service &&  make busted && make test && make prove
+        run: cd mapping-service && make busted && make test && make prove
