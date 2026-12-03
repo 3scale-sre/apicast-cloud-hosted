@@ -1,9 +1,14 @@
 name: bump-base-image
 
 # Watches the APIcast image that engineering builds and opens a pull request that moves
-# BASE_IMAGE_TAG to the newest build. Merging that PR is what triggers `release.yaml`, so
-# building stays entirely inside this repository and the deployment automation elsewhere
-# only ever sees a published image.
+# BASE_IMAGE_TAG and BASE_IMAGE_DIGEST to the newest build. Merging that pull request is
+# what triggers `release.yaml`, so building stays entirely inside this repository and the
+# deployment automation elsewhere only ever sees a published image.
+#
+# The pull request is pushed and opened with the 3scale-robot PAT (`BUMP_TOKEN`), never
+# from a fork, and labelled `automated/base-image-bump`. Tide merges it once the
+# `apicast-test` and `mapping-service-test` contexts pass, without an lgtm/approved
+# review; `/hold` on the pull request stops it.
 
 on:
   schedule:
@@ -22,8 +27,23 @@ jobs:
     env:
       BREW_REPO: brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
+      BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.BUMP_TOKEN }}
+
+      - name: Preflight - same-repository bump only
+        run: |
+          set -eu
+          if [ "${GITHUB_REPOSITORY}" != "3scale-sre/apicast-cloud-hosted" ]; then
+            echo "::error::refusing to run outside 3scale-sre/apicast-cloud-hosted; the bump pull request must never come from a fork"
+            exit 1
+          fi
+          if [ -z "${BUMP_TOKEN}" ]; then
+            echo "::error::BUMP_TOKEN is not set; it must hold the 3scale-robot PAT"
+            exit 1
+          fi
 
       - name: Preflight - Brew pull secret
         run: |
@@ -51,10 +71,15 @@ jobs:
           fi
           newest=$(printf '%s\n' "${tags}" | tail -1)
           current=$(awk -F'=' '/^BASE_IMAGE_TAG[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
+          current_digest=$(awk -F'=' '/^BASE_IMAGE_DIGEST[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
+          digest=$(skopeo inspect --authfile "${HOME}/.docker/config.json" \
+            --format '{{.Digest}}' "docker://${BREW_REPO}:${newest}")
 
-          echo "newest=${newest}, currently pinned=${current}"
+          echo "newest=${newest} (${digest}), currently pinned=${current} (${current_digest})"
           echo "tag=${newest}" >> "${GITHUB_OUTPUT}"
-          if [ "${newest}" = "${current}" ]; then
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+          # A Brew tag can be rebuilt in place, so the digest is part of the comparison.
+          if [ "${newest}" = "${current}" ] && [ "${digest}" = "${current_digest}" ]; then
             echo "up-to-date=true" >> "${GITHUB_OUTPUT}"
           else
             echo "up-to-date=false" >> "${GITHUB_OUTPUT}"
@@ -63,18 +88,35 @@ jobs:
       - name: Open the bump pull request
         if: steps.latest.outputs.up-to-date == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.BUMP_TOKEN }}
           TAG: ${{ steps.latest.outputs.tag }}
+          DIGEST: ${{ steps.latest.outputs.digest }}
         run: |
           set -eu
           branch="bump/base-image-${TAG}"
 
-          if gh pr list --head "${branch}" --json number --jq 'length' | grep -qv '^0$'; then
+          # A newer base build supersedes every older open bump pull request. With
+          # auto-merge on, leaving an older one open would let Tide merge it after the
+          # newer one and regress the pin, so close it and delete its branch first.
+          gh pr list --state open --base main \
+            --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("bump/base-image-")) | "\(.number) \(.headRefName)"' |
+          while read -r number old_ref; do
+            if [ "${old_ref}" = "${branch}" ]; then
+              continue
+            fi
+            echo "closing #${number} (${old_ref}), superseded by ${branch}"
+            gh pr close "${number}" --comment "Superseded by \`${branch}\`: a newer APIcast base build is available."
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${old_ref}" || true
+          done
+
+          if [ "$(gh pr list --head "${branch}" --json number --jq 'length')" != "0" ]; then
             echo "a pull request for ${branch} is already open; nothing to do"
             exit 0
           fi
 
           sed -i -E "s|^BASE_IMAGE_TAG[[:space:]]*\?=.*|BASE_IMAGE_TAG ?= ${TAG}|" Makefile
+          sed -i -E "s|^BASE_IMAGE_DIGEST[[:space:]]*\?=.*|BASE_IMAGE_DIGEST ?= ${DIGEST}|" Makefile
           sed -i -E "s|^BUILD_INFO[[:space:]]*\?=.*|BUILD_INFO ?= 001|" Makefile
 
           git config user.name  "3scale-robot"
@@ -83,17 +125,29 @@ jobs:
           git add Makefile
           git commit -m "build: bump APIcast base image to ${TAG}"
 
-          git push origin "${branch}"
+          # The branch is only ever produced by this workflow; --force recovers from a
+          # leftover branch whose pull request was closed by hand.
+          git push --force origin "${branch}"
+
+          # Created org-wide by label_sync; do it here too so a newly added repository
+          # cannot fail its first bump.
+          gh label create automated/base-image-bump \
+            --description "Base image bumped by the scheduled workflow; Tide merges it once the required checks pass." \
+            --color 0e8a16 >/dev/null 2>&1 || true
+
           gh pr create \
             --base main \
             --head "${branch}" \
+            --label automated/base-image-bump \
             --title "build: bump APIcast base image to ${TAG}" \
-            --body "Moves \`BASE_IMAGE_TAG\` to \`${TAG}\`, the newest build of
-          \`${BREW_REPO}\`.
-
-          \`BUILD_INFO\` is reset to \`001\` so the derived images get a fresh tag.
-
-          Merging this triggers \`release.yaml\`, which builds \`apicast\` and
-          \`mapping-service\` and pushes them to \`quay.io/3scale-sre/apicast-cloud-hosted\`.
-
-          Opened automatically by the \`bump-base-image\` workflow."
+            --body "$(printf '%s\n' \
+              "Moves \`BASE_IMAGE_TAG\` to \`${TAG}\` and pins its digest (\`${DIGEST}\`), the" \
+              "newest build of \`${BREW_REPO}\`." "" \
+              "\`BUILD_INFO\` is reset to \`001\` so the derived images get a fresh tag." "" \
+              "Required checks: \`apicast-test\` and \`mapping-service-test\` build both images" \
+              "and run their tests. When they are green, Tide merges this pull request" \
+              "without a review approval and \`release.yaml\` pushes the images to" \
+              "\`quay.io/3scale-sre/apicast-cloud-hosted\`." "" \
+              "Stop it with \`/hold\` (adds \`do-not-merge/hold\`). The base build's release" \
+              "notes are not reviewed by a human before this merge; the digest pin makes" \
+              "an in-place rebuild of the same tag a separate bump.")"

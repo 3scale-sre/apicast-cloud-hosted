@@ -55,12 +55,14 @@ Within each directory (apicast/mappong-service) there is a Makefile with targets
 
 ### Change the base APIcast image
 
-Both apicast and mapping-service docker images are built on top of the productized apicast image (quay.io/3scale/rh-apicast). In the top Makefile of this project, the variable `BASE_IMAGE_TAG` holds the tag to be used from the apicast productized image repository.
+Both apicast and mapping-service docker images are built on top of the productized apicast image (quay.io/3scale/rh-apicast). In the top Makefile of this project, `BASE_IMAGE_TAG` and `BASE_IMAGE_DIGEST` pin the engineering build the derived images are built from.
 
-There are two options to rebuild apicast-cloud-hosted images:
+The daily `bump-base-image` workflow does this automatically: when a newer build appears, or the pinned tag's digest changes because Brew rebuilt it in place, it opens a pull request that moves both values and resets `BUILD_INFO=001`, labelled `automated/base-image-bump`. The `apicast-test` and `mapping-service-test` checks build and test both images; when they pass, Tide merges the pull request without a review approval. A newer build closes any older bump pull request first, and `/hold` on the pull request stops the merge.
 
-* Change the tag of the base image changing `BASE_IMAGE_TAG`. This is tipically done when we want to upgrade, for example from 3scale 2.12 to 3scale 2.13 images.
-* Increase the build number by changing the Makefile variable `BUILD_INFO`. This is used to force a rebuild of the image within the same apicast version. This only makes sense when using a floating tag from the productized apicast docker repo.
+Changes by hand are still possible:
+
+* Move `BASE_IMAGE_TAG` to another engineering build (for example from 3scale 2.15 to 3scale 2.16 images) and `BASE_IMAGE_DIGEST` to that tag's digest.
+* Increase the build number by changing the Makefile variable `BUILD_INFO`. This is used to force a rebuild of the image within the same apicast version.
 
 ## Pipelines
 
@@ -82,7 +84,8 @@ variables in the top-level `Makefile` control it:
 | Variable | Default | Meaning |
 |---|---|---|
 | `BASE_IMAGE_REPO` | `brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8` | engineering build registry (`rh-osbs`) |
-| `BASE_IMAGE_TAG` | `1.26.0-84` | the engineering build to derive from |
+| `BASE_IMAGE_TAG` | `1.26.0-87` | the engineering build to derive from |
+| `BASE_IMAGE_DIGEST` | `sha256:97d82baf…` | digest of that build; Brew tags can be rebuilt in place |
 | `REGISTRY` | `quay.io/3scale-sre` | where the derived images are pushed |
 
 The images come from **OSBS/brew**, i.e. the `/rh-osbs` namespace, which is the same source
