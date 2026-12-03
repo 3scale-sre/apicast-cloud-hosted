@@ -69,7 +69,7 @@ Changes by hand are still possible:
 Pipelines are configured in GitHub Actions. There are two workflows.
 
 * With every PR to the main branch, the test workflow will run.
-* With each push to main, the release workflow will run. It will create new apicast-cloud-hosted images and a new release in the repo if a release with the same name does not yet exist. The releases are named as `<apicast_productized_tag>-<build_info>`.
+* With each push to main, the release workflow will run. It will create new apicast-cloud-hosted images and a new release in the repo if a release with the same name does not yet exist, and mark it as the repository's latest release. The releases are named as `<apicast_productized_tag>-<build_info>`.
 
 Images are tagged as follows:
 
