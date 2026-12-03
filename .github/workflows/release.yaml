@@ -7,6 +7,9 @@ on:
 
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -57,7 +60,7 @@ jobs:
 
       - name: Export release name
         run: |
-          echo "NEW_RELEASE=$(make get-new-release)" >> $GITHUB_ENV
+          echo "NEW_RELEASE=$(make get-new-release)" >> "${GITHUB_ENV}"
 
       - name: Push new apicast image
         if: ${{ env.NEW_RELEASE != '' }}
@@ -69,8 +72,19 @@ jobs:
 
       - name: Create a new release in github
         if: ${{ env.NEW_RELEASE != '' }}
-        uses: "marvinpinto/action-automatic-releases@latest"
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          automatic_release_tag: "${{ env.NEW_RELEASE }}"
-          title: "${{ env.NEW_RELEASE }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The tag encodes the base build, so a release for it can already exist (another
+          # merge to main, or a re-run); creating it twice would fail the job.
+          if gh release view "${{ env.NEW_RELEASE }}" >/dev/null 2>&1; then
+            echo "release ${{ env.NEW_RELEASE }} already exists; nothing to do"
+            exit 0
+          fi
+          # A normal release, marked --latest: the previous action flagged every release
+          # as a pre-release, so GitHub kept advertising an older release as the latest.
+          gh release create "${{ env.NEW_RELEASE }}" \
+            --target "${GITHUB_SHA}" \
+            --title "${{ env.NEW_RELEASE }}" \
+            --generate-notes \
+            --latest
