@@ -6,6 +6,13 @@ on:
       - main
 
 jobs:
+  script-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the base image selection
+        run: ./hack/test-select-base-image.sh
+
   apicast-test:
     runs-on: ubuntu-latest
     env:
