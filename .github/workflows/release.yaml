@@ -39,13 +39,6 @@ jobs:
           printf '%s' "${BREW_PULL_SECRET}" > "${HOME}/.docker/config.json"
           chmod 600 "${HOME}/.docker/config.json"
 
-      - name: Login to Quay.io
-        uses: docker/login-action@v3
-        with:
-          registry: quay.io
-          username: ${{ secrets.REGISTRY_USER }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
-
       - name: Build apicast image
         run: cd apicast && make build
 
@@ -58,33 +51,74 @@ jobs:
       - name: Test mapping-service image
         run: cd mapping-service && make busted && make test && make prove
 
-      - name: Export release name
+      - name: Resolve the release identity
+        id: release
         run: |
-          echo "NEW_RELEASE=$(make get-new-release)" >> "${GITHUB_ENV}"
+          set -eu
+          name=$(make -s release-name)
+          echo "name=${name}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check whether the tags are already published
+        id: registry
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          set -eu
+          for component in apicast mapping-service; do
+            image=$(cd "${component}" && make -s image-ref)
+            echo "${component}: ${image}"
+            key=apicast
+            if [ "${component}" = "mapping-service" ]; then key=mapping; fi
+            status=0
+            hack/image-published.sh "${image}" || status=$?
+            case "${status}" in
+              0)
+                echo "${key}_published=true" >> "${GITHUB_OUTPUT}"
+                echo "::notice::${image} already exists; tags are immutable, so its push is skipped"
+                ;;
+              1)
+                echo "${key}_published=false" >> "${GITHUB_OUTPUT}"
+                ;;
+              *)
+                echo "::error::could not determine whether ${image} exists (exit ${status})"
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Login to Quay.io
+        if: steps.registry.outputs.apicast_published == 'false' || steps.registry.outputs.mapping_published == 'false'
+        uses: docker/login-action@v3
+        with:
+          registry: quay.io
+          username: ${{ secrets.REGISTRY_USER }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
 
       - name: Push new apicast image
-        if: ${{ env.NEW_RELEASE != '' }}
+        if: steps.registry.outputs.apicast_published == 'false'
         run: cd apicast && make push
 
       - name: Push new mapping-service image
-        if: ${{ env.NEW_RELEASE != '' }}
+        if: steps.registry.outputs.mapping_published == 'false'
         run: cd mapping-service && make push
 
-      - name: Create a new release in github
-        if: ${{ env.NEW_RELEASE != '' }}
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE: ${{ steps.release.outputs.name }}
         run: |
           # The tag encodes the base build, so a release for it can already exist (another
-          # merge to main, or a re-run); creating it twice would fail the job.
-          if gh release view "${{ env.NEW_RELEASE }}" >/dev/null 2>&1; then
-            echo "release ${{ env.NEW_RELEASE }} already exists; nothing to do"
+          # merge to main, a re-run, or an image published by an earlier run); creating it
+          # twice would fail the job.
+          if gh release view "${RELEASE}" >/dev/null 2>&1; then
+            echo "release ${RELEASE} already exists; nothing to do"
             exit 0
           fi
           # A normal release, marked --latest: the previous action flagged every release
           # as a pre-release, so GitHub kept advertising an older release as the latest.
-          gh release create "${{ env.NEW_RELEASE }}" \
+          gh release create "${RELEASE}" \
             --target "${GITHUB_SHA}" \
-            --title "${{ env.NEW_RELEASE }}" \
+            --title "${RELEASE}" \
             --generate-notes \
             --latest

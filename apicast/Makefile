@@ -7,6 +7,10 @@ DEV_IMAGE_TAG ?= $(IMAGE_TAG)-dev
 LOCAL_IMAGE_NAME_DEV ?= $(IMAGE_NAME):$(DEV_IMAGE_TAG)
 
 
+image-ref: ## echo the fully qualified image reference (release.yaml checks it before pushing)
+	@echo $(REGISTRY)/$(LOCAL_IMAGE_NAME)
+
+
 help: ## Print this help
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 

@@ -20,5 +20,8 @@ LOCAL_IMAGE_NAME ?= $(IMAGE_NAME):$(IMAGE_TAG)
 base-image-ref:
 	@echo $(BASE_IMAGE)
 
-get-new-release:
-	@hack/new-release.sh $(BASE_IMAGE_TAG)-$(BUILD_INFO)
+# Echo the release name; release.yaml creates a GitHub release with this name when it is
+# absent. Whether anything is published is decided by the registry tag (image-ref), not by
+# this name.
+release-name:
+	@echo $(BASE_IMAGE_TAG)-$(BUILD_INFO)

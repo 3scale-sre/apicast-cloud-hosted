@@ -57,7 +57,7 @@ Within each directory (apicast/mappong-service) there is a Makefile with targets
 
 Both apicast and mapping-service docker images are built on top of the productized apicast image (quay.io/3scale/rh-apicast). In the top Makefile of this project, `BASE_IMAGE_TAG` and `BASE_IMAGE_DIGEST` pin the engineering build the derived images are built from.
 
-The daily `bump-base-image` workflow does this automatically: when a newer build appears, or the pinned tag's digest changes because Brew rebuilt it in place, it opens a pull request that moves both values and resets `BUILD_INFO=001`, labelled `automated/base-image-bump`. The `apicast-test` and `mapping-service-test` checks build and test both images; when they pass, Tide merges the pull request without a review approval. A newer build closes any older bump pull request first, and `/hold` on the pull request stops the merge.
+The daily `bump-base-image` workflow does this automatically: when a newer build appears, or the pinned tag's digest changes because Brew rebuilt it in place, it opens a pull request that moves both values, labelled `automated/base-image-bump`. `BUILD_INFO` goes to `001` for a new base tag and advances by one when only the digest changed, so every derived tag is new. The `apicast-test` and `mapping-service-test` checks build and test both images; when they pass, Tide merges the pull request without a review approval. A newer build closes any older bump pull request first, and `/hold` on the pull request stops the merge.
 
 Changes by hand are still possible:
 
@@ -70,6 +70,8 @@ Pipelines are configured in GitHub Actions. There are two workflows.
 
 * With every PR to the main branch, the test workflow will run.
 * With each push to main, the release workflow will run. It will create new apicast-cloud-hosted images and a new release in the repo if a release with the same name does not yet exist, and mark it as the repository's latest release. The releases are named as `<apicast_productized_tag>-<build_info>`.
+
+**Published tags are immutable.** Before pushing, `release.yaml` asks the registry whether the tag already exists (`hack/image-published.sh`); an existing tag is never overwritten, and a registry answer other than "present" or "absent" fails the job instead of guessing. A digest-only base change therefore has to move `BUILD_INFO`, which the bump workflow does.
 
 Images are tagged as follows:
 
