@@ -93,7 +93,30 @@ jobs:
           DIGEST: ${{ steps.latest.outputs.digest }}
         run: |
           set -eu
-          branch="bump/base-image-${TAG}"
+
+          current_tag=$(awk -F'=' '/^BASE_IMAGE_TAG[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
+          current_build=$(awk -F'=' '/^BUILD_INFO[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
+          case "${current_build}" in
+            ''|*[!0-9]*)
+              echo "::error::cannot read BUILD_INFO from the Makefile (got '${current_build}')"
+              exit 1
+              ;;
+          esac
+
+          if [ "${TAG}" = "${current_tag}" ]; then
+            # Brew rebuilt the same base tag in place. The derived tags have to move, or the
+            # immutable-tag guard in release.yaml would skip the pushes and the fix would
+            # never ship, so the build counter advances instead of resetting to 001.
+            next_build=$(printf '%03d' $((10#${current_build} + 1)))
+            title="build: rebuild APIcast base image ${TAG}"
+            summary="Re-pins \`BASE_IMAGE_DIGEST\` to \`${DIGEST}\`; Brew rebuilt \`${TAG}\` in place."
+          else
+            next_build=001
+            title="build: bump APIcast base image to ${TAG}"
+            summary="Moves \`BASE_IMAGE_TAG\` to \`${TAG}\` and pins its digest (\`${DIGEST}\`), the newest build of \`${BREW_REPO}\`."
+          fi
+          branch="bump/base-image-${TAG}-${next_build}"
+          derived="\`apicast-${TAG}-${next_build}\` and \`mapping-service-${TAG}-${next_build}\`"
 
           # A newer base build supersedes every older open bump pull request. With
           # auto-merge on, leaving an older one open would let Tide merge it after the
@@ -117,13 +140,13 @@ jobs:
 
           sed -i -E "s|^BASE_IMAGE_TAG[[:space:]]*\?=.*|BASE_IMAGE_TAG ?= ${TAG}|" Makefile
           sed -i -E "s|^BASE_IMAGE_DIGEST[[:space:]]*\?=.*|BASE_IMAGE_DIGEST ?= ${DIGEST}|" Makefile
-          sed -i -E "s|^BUILD_INFO[[:space:]]*\?=.*|BUILD_INFO ?= 001|" Makefile
+          sed -i -E "s|^BUILD_INFO[[:space:]]*\?=.*|BUILD_INFO ?= ${next_build}|" Makefile
 
           git config user.name  "3scale-robot"
           git config user.email "3scale-operations@redhat.com"
           git checkout -b "${branch}"
           git add Makefile
-          git commit -m "build: bump APIcast base image to ${TAG}"
+          git commit -m "${title}"
 
           # The branch is only ever produced by this workflow; --force recovers from a
           # leftover branch whose pull request was closed by hand.
@@ -139,15 +162,16 @@ jobs:
             --base main \
             --head "${branch}" \
             --label automated/base-image-bump \
-            --title "build: bump APIcast base image to ${TAG}" \
+            --title "${title}" \
             --body "$(printf '%s\n' \
-              "Moves \`BASE_IMAGE_TAG\` to \`${TAG}\` and pins its digest (\`${DIGEST}\`), the" \
-              "newest build of \`${BREW_REPO}\`." "" \
-              "\`BUILD_INFO\` is reset to \`001\` so the derived images get a fresh tag." "" \
+              "${summary}" "" \
+              "\`BUILD_INFO\` becomes \`${next_build}\`, so the derived images get ${derived}." "" \
               "Required checks: \`apicast-test\` and \`mapping-service-test\` build both images" \
               "and run their tests. When they are green, Tide merges this pull request" \
               "without a review approval and \`release.yaml\` pushes the images to" \
               "\`quay.io/3scale-sre/apicast-cloud-hosted\`." "" \
+              "Published tags are immutable: \`release.yaml\` skips the push when a tag" \
+              "already exists in the registry." "" \
               "Stop it with \`/hold\` (adds \`do-not-merge/hold\`). The base build's release" \
               "notes are not reviewed by a human before this merge; the digest pin makes" \
               "an in-place rebuild of the same tag a separate bump.")"

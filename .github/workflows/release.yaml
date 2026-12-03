@@ -62,12 +62,42 @@ jobs:
         run: |
           echo "NEW_RELEASE=$(make get-new-release)" >> "${GITHUB_ENV}"
 
-      - name: Push new apicast image
+      - name: Check whether the tags are already published
+        id: registry
         if: ${{ env.NEW_RELEASE != '' }}
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          set -eu
+          for component in apicast mapping-service; do
+            ref=$(cd "${component}" && make -s image-ref)
+            echo "${component}: ${ref}"
+            key=apicast
+            if [ "${component}" = "mapping-service" ]; then key=mapping; fi
+            status=0
+            hack/image-published.sh "${ref}" || status=$?
+            case "${status}" in
+              0)
+                echo "${key}_published=true" >> "${GITHUB_OUTPUT}"
+                echo "::notice::${ref} already exists; tags are immutable, so its push is skipped"
+                ;;
+              1)
+                echo "${key}_published=false" >> "${GITHUB_OUTPUT}"
+                ;;
+              *)
+                echo "::error::could not determine whether ${ref} exists (exit ${status})"
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Push new apicast image
+        if: ${{ env.NEW_RELEASE != '' && steps.registry.outputs.apicast_published == 'false' }}
         run: cd apicast && make push
 
       - name: Push new mapping-service image
-        if: ${{ env.NEW_RELEASE != '' }}
+        if: ${{ env.NEW_RELEASE != '' && steps.registry.outputs.mapping_published == 'false' }}
         run: cd mapping-service && make push
 
       - name: Create a new release in github
