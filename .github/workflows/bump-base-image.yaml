@@ -1,9 +1,14 @@
 name: bump-base-image
 
 # Watches the APIcast image that engineering builds and opens a pull request that moves
-# BASE_IMAGE_TAG and BASE_IMAGE_DIGEST to the newest build. Merging that pull request is
-# what triggers `release.yaml`, so building stays entirely inside this repository and the
-# deployment automation elsewhere only ever sees a published image.
+# BASE_IMAGE_TAG and BASE_IMAGE_DIGEST to the newest build that comes from the supported
+# stream. The version line (1.26) is only a hint: the decision is the build's `upstream_ref`
+# label, so a build from another stream is skipped instead of becoming a superseded or held
+# pull request. See hack/select-base-image.sh.
+#
+# Merging that pull request is what triggers `release.yaml`, so building stays entirely
+# inside this repository and the deployment automation elsewhere only ever sees a published
+# image.
 #
 # The pull request is pushed and opened with the 3scale-robot PAT (`BUMP_TOKEN`), never
 # from a fork, and labelled `automated/base-image-bump`. Tide merges it once the
@@ -28,6 +33,10 @@ jobs:
       BREW_REPO: brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
       BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
+      # The supported stream. Changing this branch is the deliberate stream move; the
+      # version line follows the selected build. Keep it identical to autossl.
+      SUPPORTED_BRANCH: 3scale-2.16-stable
+      UPSTREAM_REPO: 3scale/apicast
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,46 +64,37 @@ jobs:
           printf '%s' "${BREW_PULL_SECRET}" > "${HOME}/.docker/config.json"
           chmod 600 "${HOME}/.docker/config.json"
 
-      - name: Find the newest base image
-        id: latest
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq skopeo
-
-          tags=$(skopeo list-tags --authfile "${HOME}/.docker/config.json" "docker://${BREW_REPO}" \
-            | jq -r '.Tags[]' \
-            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$' \
-            | sort -V || true)
-          if [ -z "${tags}" ]; then
-            echo "::error::no release tags found in ${BREW_REPO}"
-            exit 1
-          fi
-          newest=$(printf '%s\n' "${tags}" | tail -1)
-          current=$(awk -F'=' '/^BASE_IMAGE_TAG[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
-          current_digest=$(awk -F'=' '/^BASE_IMAGE_DIGEST[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
-          digest=$(skopeo inspect --authfile "${HOME}/.docker/config.json" \
-            --format '{{.Digest}}' "docker://${BREW_REPO}:${newest}")
-
-          echo "newest=${newest} (${digest}), currently pinned=${current} (${current_digest})"
-          echo "tag=${newest}" >> "${GITHUB_OUTPUT}"
-          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
-          # A Brew tag can be rebuilt in place, so the digest is part of the comparison.
-          if [ "${newest}" = "${current}" ] && [ "${digest}" = "${current_digest}" ]; then
-            echo "up-to-date=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "up-to-date=false" >> "${GITHUB_OUTPUT}"
-          fi
-
-      - name: Open the bump pull request
-        if: steps.latest.outputs.up-to-date == 'false'
+      - name: Select the base image
+        id: select
         env:
           GH_TOKEN: ${{ secrets.BUMP_TOKEN }}
-          TAG: ${{ steps.latest.outputs.tag }}
-          DIGEST: ${{ steps.latest.outputs.digest }}
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq skopeo
+          hack/select-base-image.sh \
+            --repo "${BREW_REPO}" \
+            --pinned-tag "$(awk -F'=' '/^BASE_IMAGE_TAG[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)" \
+            --pinned-digest "$(awk -F'=' '/^BASE_IMAGE_DIGEST[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)" \
+            --branch "${SUPPORTED_BRANCH}" \
+            --upstream-repo "${UPSTREAM_REPO}" \
+            --authfile "${HOME}/.docker/config.json" \
+            --output "${GITHUB_OUTPUT}"
+
+      - name: Open the bump pull request
+        if: steps.select.outputs.mode != 'none'
+        env:
+          GH_TOKEN: ${{ secrets.BUMP_TOKEN }}
+          MODE: ${{ steps.select.outputs.mode }}
+          TAG: ${{ steps.select.outputs.tag }}
+          DIGEST: ${{ steps.select.outputs.digest }}
+          UPSTREAM_REF: ${{ steps.select.outputs.upstream_ref }}
+          BRANCH_STATE: ${{ steps.select.outputs.branch_state }}
+          IGNORED: ${{ steps.select.outputs.ignored }}
+          IGNORED_VERSIONS: ${{ steps.select.outputs.ignored_versions }}
         run: |
           set -eu
 
-          current_tag=$(awk -F'=' '/^BASE_IMAGE_TAG[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
           current_build=$(awk -F'=' '/^BUILD_INFO[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
           case "${current_build}" in
             ''|*[!0-9]*)
@@ -103,7 +103,7 @@ jobs:
               ;;
           esac
 
-          if [ "${TAG}" = "${current_tag}" ]; then
+          if [ "${MODE}" = "rebuild" ]; then
             # Brew rebuilt the same base tag in place. The derived tags have to move, or the
             # immutable-tag guard in release.yaml would skip the pushes and the fix would
             # never ship, so the build counter advances instead of resetting to 001.
@@ -113,10 +113,15 @@ jobs:
           else
             next_build=001
             title="build: bump APIcast base image to ${TAG}"
-            summary="Moves \`BASE_IMAGE_TAG\` to \`${TAG}\` and pins its digest (\`${DIGEST}\`), the newest build of \`${BREW_REPO}\`."
+            summary="Moves \`BASE_IMAGE_TAG\` to \`${TAG}\` and pins its digest (\`${DIGEST}\`), the newest build of \`${BREW_REPO}\` on \`${SUPPORTED_BRANCH}\`."
           fi
           branch="bump/base-image-${TAG}-${next_build}"
           derived="\`apicast-${TAG}-${next_build}\` and \`mapping-service-${TAG}-${next_build}\`"
+          if [ "${IGNORED}" = "0" ]; then
+            ignored_note="No newer build from another stream was seen."
+          else
+            ignored_note="Ignored ${IGNORED} newer build(s) from another stream: \`${IGNORED_VERSIONS}\`."
+          fi
 
           # A newer base build supersedes every older open bump pull request. With
           # auto-merge on, leaving an older one open would let Tide merge it after the
@@ -165,6 +170,8 @@ jobs:
             --title "${title}" \
             --body "$(printf '%s\n' \
               "${summary}" "" \
+              "Source: \`https://github.com/${UPSTREAM_REPO}/commit/${UPSTREAM_REF}\`, on" \
+              "\`${SUPPORTED_BRANCH}\` (${BRANCH_STATE}). ${ignored_note}" "" \
               "\`BUILD_INFO\` becomes \`${next_build}\`, so the derived images get ${derived}." "" \
               "Required checks: \`apicast-test\` and \`mapping-service-test\` build both images" \
               "and run their tests. When they are green, Tide merges this pull request" \
