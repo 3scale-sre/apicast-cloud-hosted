@@ -22,7 +22,7 @@ jobs:
       # Single shared Brew credential: the docker config for brew.registry.redhat.io.
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Preflight - Brew pull secret
         run: |
