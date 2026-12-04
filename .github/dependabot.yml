@@ -1,0 +1,17 @@
+# The APIcast and mapping-service base images are injected through build args and
+# already tracked by bump-base-image.yaml, so the docker ecosystem cannot resolve
+# them. What is untracked is the delivery path itself: the actions that build, sign
+# and push the images, and the ones that open the base-image PR.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      ci:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
