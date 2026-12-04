@@ -89,7 +89,7 @@ jobs:
 
       - name: Login to Quay.io
         if: steps.registry.outputs.apicast_published == 'false' || steps.registry.outputs.mapping_published == 'false'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: quay.io
           username: ${{ secrets.REGISTRY_USER }}
