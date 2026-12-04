@@ -38,7 +38,7 @@ jobs:
       SUPPORTED_BRANCH: 3scale-2.16-stable
       UPSTREAM_REPO: 3scale/apicast
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           token: ${{ secrets.BUMP_TOKEN }}
 

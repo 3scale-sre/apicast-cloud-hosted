@@ -9,7 +9,7 @@ jobs:
   script-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test the base image selection
         run: ./hack/test-select-base-image.sh
 
@@ -21,7 +21,7 @@ jobs:
       # Single shared Brew credential: the docker config for brew.registry.redhat.io.
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Preflight - Brew pull secret
         run: |
@@ -59,7 +59,7 @@ jobs:
       # Single shared Brew credential: the docker config for brew.registry.redhat.io.
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Preflight - Brew pull secret
         run: |
