@@ -6,8 +6,8 @@
 # registry-proxy.engineering.redhat.com, which does not resolve publicly; set the
 # repository variable BASE_IMAGE_REPO to that name if you prefer it there.
 BASE_IMAGE_REPO ?= $(or $(BASE_IMAGE_REPO_OVERRIDE),brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8)
-BASE_IMAGE_TAG ?= 1.26.0-87
-BASE_IMAGE_DIGEST ?= sha256:97d82baf6b5f0a2cbdde869a7cc7c8f9b8eeac6dc2523e1b0598bc28e29e1ab7
+BASE_IMAGE_TAG ?= 1.26.0-88
+BASE_IMAGE_DIGEST ?= sha256:7ded550a737cf7bc729b7f18cfcd8b99329f88ee9520572f49abd694e7168bb5
 # The tag is a build counter that can be rebuilt in place; the digest is what ships.
 BASE_IMAGE ?= $(BASE_IMAGE_REPO):$(BASE_IMAGE_TAG)@$(BASE_IMAGE_DIGEST)
 BUILD_INFO ?= 001
