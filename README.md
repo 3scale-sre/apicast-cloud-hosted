@@ -55,54 +55,57 @@ Within each directory (apicast/mappong-service) there is a Makefile with targets
 
 ### Change the base APIcast image
 
-Both apicast and mapping-service docker images are built on top of the productized apicast image (quay.io/3scale/rh-apicast). In the top Makefile of this project, `BASE_IMAGE_TAG` and `BASE_IMAGE_DIGEST` pin the engineering build the derived images are built from.
+Both images are built on the productized APIcast image that engineering builds (OSBS/brew).
+`.github/image-recipe.json` is the only pin: `images[].base_inputs.IMAGE` holds the complete
+reference — tag **and** digest — for both variants, and the top-level `Makefile` reads it, so a
+local build and a published candidate cannot disagree.
 
-The daily `bump-base-image` workflow does this automatically: when a newer build **from the supported stream** appears, or the pinned tag's digest changes because Brew rebuilt it in place, it opens a pull request that moves both values, labelled `automated/base-image-bump`. The stream is the hardcoded `SUPPORTED_BRANCH` (`3scale-2.16-stable`); every build above the pin is checked against its `upstream_ref` label, so a build from another stream is reported and skipped instead of becoming a pull request. `BUILD_INFO` goes to `001` for a new base tag and advances by one when only the digest changed, so every derived tag is new. The `apicast-test` and `mapping-service-test` checks build and test both images; when they pass, Tide merges the pull request without a review approval. A newer build closes any older bump pull request first, and `/hold` on the pull request stops the merge.
+The daily `bump-base-image` workflow does this automatically: when a newer build **from the
+supported stream** appears, or the pinned tag's digest changes because Brew rebuilt it in
+place, it opens a pull request that moves that one value, labelled
+`automated/base-image-bump`. The stream is the hardcoded `SUPPORTED_BRANCH`
+(`3scale-2.16-stable`); every build above the pin is checked against its `upstream_ref` label,
+so a build from another stream is reported and skipped instead of becoming a pull request.
+`apicast-test` and `mapping-service-test` build and test both images; when they pass, Tide
+merges the pull request without a review approval.
 
-Changes by hand are still possible:
+There is no build counter: the shared producer tags candidates
+`<variant>-ci-<run number>-<sha12>`, so a rebuild of the same base still gets a new, immutable
+tag.
 
-* Move `BASE_IMAGE_TAG` to another engineering build (for example from 3scale 2.15 to 3scale 2.16 images) and `BASE_IMAGE_DIGEST` to that tag's digest.
-* Increase the build number by changing the Makefile variable `BUILD_INFO`. This is used to force a rebuild of the image within the same apicast version.
+Changes by hand are still possible — edit `base_inputs.IMAGE` in the recipe (both images) with
+the new tag and digest, for example when moving to another product stream.
 
 ## Pipelines
 
-Pipelines are configured in GitHub Actions. There are two workflows.
+* A pull request runs `test.yaml` (`script-test`, `apicast-test`, `mapping-service-test`).
+* A merge to `main` runs `image-release.yaml`, the shared `3scale-sre/release-workflows`
+  producer. It publishes `apicast-ci-<run number>-<sha12>` and
+  `mapping-service-ci-<run number>-<sha12>` after the recipe's check
+  (`hack/check-image.sh`) passes against each built image. The Brew base is pulled with
+  `BREW_PULL_SECRET`, passed to the producer as its `BASE_PULL_CONFIG`.
+* A schedule runs `bump-base-image.yaml`, described above.
 
-* With every PR to the main branch, the test workflow will run.
-* With each push to main, the release workflow will run. It will create new apicast-cloud-hosted images and a new release in the repo if a release with the same name does not yet exist, and mark it as the repository's latest release. The releases are named as `<apicast_productized_tag>-<build_info>`.
-
-**Published tags are immutable.** Before pushing, `release.yaml` asks the registry whether the tag already exists (`hack/image-published.sh`); an existing tag is never overwritten, and a registry answer other than "present" or "absent" fails the job instead of guessing. A digest-only base change therefore has to move `BUILD_INFO`, which the bump workflow does.
-
-Images are tagged as follows:
-
-* APIcast gateway: `quay.io/3scale-sre/apicast-cloud-hosted:apicast-<base_image_tag>-<build_info>`
-* Mapping Service: `quay.io/3scale-sre/apicast-cloud-hosted:mapping-service-<base_image_tag>-<build_info>`
+There are no `vX.Y.Z` release tags: delivery consumes the candidate, and production promotion
+is the reviewed `ok-to-prod` path in `3scale-sre/3scale-saas`. Every candidate carries the base
+it was built from in its `io.github.release-workflows.base-inputs` label, which is what the
+promotion pull request shows as its `Base image` row (`IMAGE=1.26.0-89`).
 
 ## Base image
 
-Both images are built `FROM` the APIcast product image produced by engineering. Three
-variables in the top-level `Makefile` control it:
+Both images are built `FROM` the reference in `.github/image-recipe.json`:
 
-| Variable | Default | Meaning |
+| Field | Default | Meaning |
 |---|---|---|
-| `BASE_IMAGE_REPO` | `brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8` | engineering build registry (`rh-osbs`) |
-| `BASE_IMAGE_TAG` | `1.26.0-87` | the engineering build to derive from |
-| `BASE_IMAGE_DIGEST` | `sha256:97d82baf…` | digest of that build; Brew tags can be rebuilt in place |
-| `REGISTRY` | `quay.io/3scale-sre` | where the derived images are pushed |
+| `base_inputs.IMAGE` | `brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8:1.26.0-89@sha256:83b9aa67…` | the engineering build to derive from, tag and digest |
+| `REGISTRY` (Makefile) | `quay.io/3scale-sre` | where the derived images are published |
 
-The images come from **OSBS/brew**, i.e. the `/rh-osbs` namespace, which is the same source
-the 3scale SaaS clusters already pull product images from. `brew.registry.redhat.io` is the
-publicly resolvable name of that registry, so it is the default and works from
-GitHub-hosted runners. On the corporate network the same backend is also served as
-`registry-proxy.engineering.redhat.com`, which has no public DNS record; to use it, set the
-repository variable `BASE_IMAGE_REPO`:
+The images come from **OSBS/brew**, i.e. the `/rh-osbs` namespace, which is the same source the
+3scale SaaS clusters already pull product images from. `brew.registry.redhat.io` is the
+publicly resolvable name of that registry, which is why it is the pinned repository.
 
-```
-BASE_IMAGE_REPO=registry-proxy.engineering.redhat.com/rh-osbs/3scale-amp2-apicast-gateway-rhel8
-```
-
-`make base-image-ref` prints the effective base reference, and both workflows refuse to run
-without credentials for it.
+`make base-image-ref` prints the effective base reference, and every workflow that builds or
+inspects it refuses to run without credentials for it.
 
 ## Build targets
 
