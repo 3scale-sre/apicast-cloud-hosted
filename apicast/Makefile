@@ -2,7 +2,7 @@
 
 include ../Makefile
 
-IMAGE_TAG ?= apicast-$(BASE_IMAGE_TAG)-$(BUILD_INFO)
+IMAGE_TAG ?= apicast-dev
 DEV_IMAGE_TAG ?= $(IMAGE_TAG)-dev
 LOCAL_IMAGE_NAME_DEV ?= $(IMAGE_NAME):$(DEV_IMAGE_TAG)
 

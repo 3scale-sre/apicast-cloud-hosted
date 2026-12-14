@@ -1,0 +1,39 @@
+# Publishes immutable candidates for every merge to main that changes a build input (see
+# .github/image-recipe.json): `apicast-ci-<run number>-<sha12>` and
+# `mapping-service-ci-<run number>-<sha12>`, both built from the same base pin.
+#
+# The base image is a Brew build, so the producer needs its pull credentials:
+# `BREW_PULL_SECRET` holds the docker config for brew.registry.redhat.io and is passed as
+# the producer's `BASE_PULL_CONFIG`, which is what the build authenticates with.
+#
+# The recipe's check (`hack/check-image.sh`) runs against each built image before anything
+# is pushed. Human releases are not tags any more: delivery consumes the candidate, and the
+# production promotion stays the reviewed `ok-to-prod` path in 3scale-saas.
+#
+# Keep `uses:` and `implementation_ref` on the same full release-workflows SHA.
+name: image-release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    permissions:
+      contents: read
+    uses: 3scale-sre/release-workflows/.github/workflows/image-release.yaml@0c1acc19db6042833714fa21f301b588329320b4
+    with:
+      implementation_ref: 0c1acc19db6042833714fa21f301b588329320b4
+      recipe: .github/image-recipe.json
+      source_sha: ${{ github.sha }}
+      change_base_sha: ${{ github.event.before || '' }}
+      force_rebuild: ${{ github.event_name == 'workflow_dispatch' }}
+    secrets:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      BASE_PULL_CONFIG: ${{ secrets.BREW_PULL_SECRET }}

@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "producer": "apicast",
+  "source_paths": [
+    "Makefile",
+    "apicast",
+    "mapping-service",
+    "hack",
+    ".github/workflows/image-release.yaml",
+    ".github/workflows/bump-base-image.yaml"
+  ],
+  "images": [
+    {
+      "variant": "apicast",
+      "repository": "quay.io/3scale-sre/apicast-cloud-hosted",
+      "context": "apicast",
+      "dockerfile": "apicast/Dockerfile",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "build_args": {},
+      "base_inputs": {
+        "IMAGE": "brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8:1.26.0-89@sha256:83b9aa67cb348add41cb6824ead312b9603a15c1383753dd4dd24ffcd3481129"
+      },
+      "checks": [
+        [
+          "hack/check-image.sh"
+        ]
+      ],
+      "ownership": {
+        "runtime_profile": "apicast-product-image",
+        "owner": "team-sre",
+        "update_sources": [
+          "OS, OpenResty and the APIcast gateway: IMAGE (brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8), refreshed inside the supported `3scale-2.16-stable` stream by the `bump-base-image` workflow, which selects only builds whose upstream commit is on that branch",
+          "Lua dependencies: cpanfile and Roverfile.lock, reinstalled at build time",
+          "Gateway policies: apicast/policies, vendored in this repository"
+        ]
+      }
+    },
+    {
+      "variant": "mapping-service",
+      "repository": "quay.io/3scale-sre/apicast-cloud-hosted",
+      "context": "mapping-service",
+      "dockerfile": "mapping-service/Dockerfile",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "build_args": {},
+      "base_inputs": {
+        "IMAGE": "brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8:1.26.0-89@sha256:83b9aa67cb348add41cb6824ead312b9603a15c1383753dd4dd24ffcd3481129"
+      },
+      "checks": [
+        [
+          "hack/check-image.sh"
+        ]
+      ],
+      "ownership": {
+        "runtime_profile": "apicast-product-image",
+        "owner": "team-sre",
+        "update_sources": [
+          "OS, OpenResty and the APIcast runtime: IMAGE (brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8), refreshed inside the supported `3scale-2.16-stable` stream by the `bump-base-image` workflow",
+          "Lua dependencies: mapping-service/cpanfile and Roverfile.lock, reinstalled at build time",
+          "Mapping rules and site configuration: mapping-service/{main.d,sites.d,src}"
+        ]
+      }
+    }
+  ],
+  "updates": []
+}

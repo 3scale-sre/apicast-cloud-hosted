@@ -16,8 +16,6 @@ jobs:
   apicast-test:
     runs-on: ubuntu-latest
     env:
-      BUILD_INFO: local
-      BASE_IMAGE_REPO_OVERRIDE: ${{ vars.BASE_IMAGE_REPO }}
       # Single shared Brew credential: the docker config for brew.registry.redhat.io.
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
     steps:
@@ -54,8 +52,6 @@ jobs:
   mapping-service-test:
     runs-on: ubuntu-latest
     env:
-      BUILD_INFO: local
-      BASE_IMAGE_REPO_OVERRIDE: ${{ vars.BASE_IMAGE_REPO }}
       # Single shared Brew credential: the docker config for brew.registry.redhat.io.
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
     steps:

@@ -1,19 +1,25 @@
 name: bump-base-image
 
-# Watches the APIcast image that engineering builds and opens a pull request that moves
-# BASE_IMAGE_TAG and BASE_IMAGE_DIGEST to the newest build that comes from the supported
-# stream. The version line (1.26) is only a hint: the decision is the build's `upstream_ref`
-# label, so a build from another stream is skipped instead of becoming a superseded or held
-# pull request. See hack/select-base-image.sh.
+# Watches the APIcast image that engineering builds and opens a pull request that moves the
+# recipe's `base_inputs.IMAGE` to the newest build that comes from the supported stream. The
+# version line (1.26) is only a hint: the decision is the build's `upstream_ref` label, so a
+# build from another stream is skipped instead of becoming a superseded or held pull request.
+# See hack/select-base-image.sh.
 #
-# Merging that pull request is what triggers `release.yaml`, so building stays entirely
-# inside this repository and the deployment automation elsewhere only ever sees a published
-# image.
+# `.github/image-recipe.json` is the only pin: the shared image-release producer builds from
+# it and the Makefile reads it, so merging this pull request is all that is needed — the next
+# merge to `main` publishes candidates on the new base. There is no build counter to advance:
+# a candidate tag is `<variant>-ci-<run number>-<sha12>`, so a rebuild of the same base still
+# produces a new, immutable tag.
 #
 # The pull request is pushed and opened with the 3scale-robot PAT (`BUMP_TOKEN`), never
 # from a fork, and labelled `automated/base-image-bump`. Tide merges it once the
 # `apicast-test` and `mapping-service-test` contexts pass, without an lgtm/approved
 # review; `/hold` on the pull request stops it.
+#
+# The shared `base-image-bump` workflow cannot drive this pin yet: it has no way to
+# authenticate to brew, and the supported-stream decision needs that read access. Until it
+# does, this repository keeps its own bumper and the shared producer is the only shared part.
 
 on:
   schedule:
@@ -33,6 +39,7 @@ jobs:
       BREW_REPO: brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8
       BREW_PULL_SECRET: ${{ secrets.BREW_PULL_SECRET }}
       BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
+      RECIPE: .github/image-recipe.json
       # The supported stream. Changing this branch is the deliberate stream move; the
       # version line follows the selected build. Keep it identical to autossl.
       SUPPORTED_BRANCH: 3scale-2.16-stable
@@ -74,8 +81,8 @@ jobs:
           sudo apt-get install -y -qq skopeo
           hack/select-base-image.sh \
             --repo "${BREW_REPO}" \
-            --pinned-tag "$(awk -F'=' '/^BASE_IMAGE_TAG[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)" \
-            --pinned-digest "$(awk -F'=' '/^BASE_IMAGE_DIGEST[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)" \
+            --pinned-tag "$(jq -r '.images[0].base_inputs.IMAGE | capture(":(?<tag>[^:@]+)@sha256:[0-9a-f]{64}$").tag' "${RECIPE}")" \
+            --pinned-digest "sha256:$(jq -r '.images[0].base_inputs.IMAGE | capture("@sha256:(?<digest>[0-9a-f]{64})$").digest' "${RECIPE}")" \
             --branch "${SUPPORTED_BRANCH}" \
             --upstream-repo "${UPSTREAM_REPO}" \
             --authfile "${HOME}/.docker/config.json" \
@@ -95,28 +102,17 @@ jobs:
         run: |
           set -eu
 
-          current_build=$(awk -F'=' '/^BUILD_INFO[[:space:]]*\?=/{gsub(/[[:space:]"]/,"",$2); print $2}' Makefile)
-          case "${current_build}" in
-            ''|*[!0-9]*)
-              echo "::error::cannot read BUILD_INFO from the Makefile (got '${current_build}')"
-              exit 1
-              ;;
-          esac
-
           if [ "${MODE}" = "rebuild" ]; then
-            # Brew rebuilt the same base tag in place. The derived tags have to move, or the
-            # immutable-tag guard in release.yaml would skip the pushes and the fix would
-            # never ship, so the build counter advances instead of resetting to 001.
-            next_build=$(printf '%03d' $((10#${current_build} + 1)))
+            # Brew rebuilt the same base tag in place: only the digest moves, and the next
+            # candidate still gets a new tag because candidates are numbered by run.
             title="build: rebuild APIcast base image ${TAG}"
-            summary="Re-pins \`BASE_IMAGE_DIGEST\` to \`${DIGEST}\`; Brew rebuilt \`${TAG}\` in place."
+            summary="Re-pins the recipe's base digest to \`${DIGEST}\`; Brew rebuilt \`${TAG}\` in place."
           else
-            next_build=001
             title="build: bump APIcast base image to ${TAG}"
-            summary="Moves \`BASE_IMAGE_TAG\` to \`${TAG}\` and pins its digest (\`${DIGEST}\`), the newest build of \`${BREW_REPO}\` on \`${SUPPORTED_BRANCH}\`."
+            summary="Moves the recipe's base pin to \`${TAG}\` and pins its digest (\`${DIGEST}\`), the newest build of \`${BREW_REPO}\` on \`${SUPPORTED_BRANCH}\`."
           fi
-          branch="bump/base-image-${TAG}-${next_build}"
-          derived="\`apicast-${TAG}-${next_build}\` and \`mapping-service-${TAG}-${next_build}\`"
+          branch="bump/base-image-${TAG}"
+
           if [ "${IGNORED}" = "0" ]; then
             ignored_note="No newer build from another stream was seen."
           else
@@ -143,14 +139,17 @@ jobs:
             exit 0
           fi
 
-          sed -i -E "s|^BASE_IMAGE_TAG[[:space:]]*\?=.*|BASE_IMAGE_TAG ?= ${TAG}|" Makefile
-          sed -i -E "s|^BASE_IMAGE_DIGEST[[:space:]]*\?=.*|BASE_IMAGE_DIGEST ?= ${DIGEST}|" Makefile
-          sed -i -E "s|^BUILD_INFO[[:space:]]*\?=.*|BUILD_INFO ?= ${next_build}|" Makefile
+          # One pin for both images: the recipe's base_inputs is what the producer builds from
+          # and what the Makefile reads, so there is no second place to move.
+          jq --arg ref "${BREW_REPO}:${TAG}@${DIGEST}" \
+            '(.images[].base_inputs.IMAGE) = $ref' \
+            "${RECIPE}" > "${RUNNER_TEMP}/image-recipe.json"
+          mv "${RUNNER_TEMP}/image-recipe.json" "${RECIPE}"
 
           git config user.name  "3scale-robot"
           git config user.email "3scale-operations@redhat.com"
           git checkout -b "${branch}"
-          git add Makefile
+          git add "${RECIPE}"
           git commit -m "${title}"
 
           # The branch is only ever produced by this workflow; --force recovers from a
@@ -172,13 +171,14 @@ jobs:
               "${summary}" "" \
               "Source: \`https://github.com/${UPSTREAM_REPO}/commit/${UPSTREAM_REF}\`, on" \
               "\`${SUPPORTED_BRANCH}\` (${BRANCH_STATE}). ${ignored_note}" "" \
-              "\`BUILD_INFO\` becomes \`${next_build}\`, so the derived images get ${derived}." "" \
+              "The recipe's \`base_inputs.IMAGE\` moves for both images, so the next merge to" \
+              "\`main\` publishes \`apicast-ci-…\` and \`mapping-service-ci-…\` candidates on the" \
+              "new base. Those candidates carry the base version as" \
+              "\`io.github.release-workflows.base-inputs\`, which the promotion pull request in" \
+              "\`3scale-sre/3scale-saas\` shows as its \`Base image\` row." "" \
               "Required checks: \`apicast-test\` and \`mapping-service-test\` build both images" \
               "and run their tests. When they are green, Tide merges this pull request" \
-              "without a review approval and \`release.yaml\` pushes the images to" \
-              "\`quay.io/3scale-sre/apicast-cloud-hosted\`." "" \
-              "Published tags are immutable: \`release.yaml\` skips the push when a tag" \
-              "already exists in the registry." "" \
+              "without a review approval." "" \
               "Stop it with \`/hold\` (adds \`do-not-merge/hold\`). The base build's release" \
               "notes are not reviewed by a human before this merge; the digest pin makes" \
               "an in-place rebuild of the same tag a separate bump.")"
