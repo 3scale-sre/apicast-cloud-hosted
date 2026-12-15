@@ -7,7 +7,7 @@
     "mapping-service",
     "hack",
     ".github/workflows/image-release.yaml",
-    ".github/workflows/bump-base-image.yaml"
+    ".github/workflows/base-inputs-bump.yaml"
   ],
   "images": [
     {
@@ -65,5 +65,28 @@
       }
     }
   ],
-  "updates": []
+  "updates": [
+    {
+      "id": "base-image",
+      "stream": "3scale-2.16-stable",
+      "selector": {
+        "type": "product-supported-stream",
+        "repository": "brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8",
+        "upstream_repo": "3scale/apicast",
+        "branch": "3scale-2.16-stable",
+        "pin": "image"
+      },
+      "adapter": {
+        "shared": "recipe-base-inputs",
+        "recipe": ".github/image-recipe.json",
+        "all_images": true,
+        "inputs": {
+          "image": "IMAGE"
+        }
+      },
+      "files": [
+        ".github/image-recipe.json"
+      ]
+    }
+  ]
 }

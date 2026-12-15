@@ -1,0 +1,37 @@
+# Keeps both images on the supported APIcast product build.
+#
+# The pin lives in .github/image-recipe.json and the decision is delegated to the shared
+# 3scale-sre/release-workflows bump: it lists the product tags, keeps only builds whose
+# `upstream_ref` commit is on `3scale-2.16-stable`, and opens one pull request when the pin
+# is behind or the digest of the same tag changed. The recipe's `base-image` update owns
+# both images (`all_images`), so one pull request moves them together and they cannot end up
+# on different bases. Moving to another stream is a reviewed recipe edit.
+#
+# BREW_PULL_SECRET is the docker config for brew.registry.redhat.io, passed as
+# BASE_PULL_CONFIG so the selector can read the product registry with scoped credentials.
+#
+# Keep `uses:` and `implementation_ref` on the same full release-workflows SHA.
+name: base-inputs-bump
+
+on:
+  schedule:
+    # Daily. Product builds appear a few times per quarter.
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  base:
+    permissions:
+      contents: read
+    uses: 3scale-sre/release-workflows/.github/workflows/base-image-bump.yaml@afd23e035004a9743410ba5785257ca699119abf
+    with:
+      implementation_ref: afd23e035004a9743410ba5785257ca699119abf
+      recipe: .github/image-recipe.json
+      update: base-image
+      base_branch: main
+    secrets:
+      BUMP_TOKEN: ${{ secrets.BUMP_TOKEN }}
+      BASE_PULL_CONFIG: ${{ secrets.BREW_PULL_SECRET }}

@@ -60,12 +60,15 @@ Both images are built on the productized APIcast image that engineering builds (
 reference — tag **and** digest — for both variants, and the top-level `Makefile` reads it, so a
 local build and a published candidate cannot disagree.
 
-The daily `bump-base-image` workflow does this automatically: when a newer build **from the
-supported stream** appears, or the pinned tag's digest changes because Brew rebuilt it in
-place, it opens a pull request that moves that one value, labelled
-`automated/base-image-bump`. The stream is the hardcoded `SUPPORTED_BRANCH`
-(`3scale-2.16-stable`); every build above the pin is checked against its `upstream_ref` label,
-so a build from another stream is reported and skipped instead of becoming a pull request.
+The daily `base-inputs-bump` workflow does this automatically, through the shared
+`3scale-sre/release-workflows` bump: when a newer build **from the supported stream** appears,
+or the pinned tag's digest changes because Brew rebuilt it in place, it opens one pull request
+that moves the pin in both images, labelled `automated/base-image-bump`. The recipe's
+`base-image` update is `all_images`, so the two images cannot end up on different bases. The
+stream is declared in the recipe (`3scale-2.16-stable`); every build above the pin is checked
+against its `upstream_ref` label, so a build from another stream is reported and skipped
+instead of becoming a pull request. `BREW_PULL_SECRET` is passed as the workflow's
+`BASE_PULL_CONFIG`, which is what lets the selector read the product registry.
 `apicast-test` and `mapping-service-test` build and test both images; when they pass, Tide
 merges the pull request without a review approval.
 
@@ -84,7 +87,7 @@ the new tag and digest, for example when moving to another product stream.
   `mapping-service-ci-<run number>-<sha12>` after the recipe's check
   (`hack/check-image.sh`) passes against each built image. The Brew base is pulled with
   `BREW_PULL_SECRET`, passed to the producer as its `BASE_PULL_CONFIG`.
-* A schedule runs `bump-base-image.yaml`, described above.
+* A schedule runs `base-inputs-bump.yaml`, described above.
 
 There are no `vX.Y.Z` release tags: delivery consumes the candidate, and production promotion
 is the reviewed `ok-to-prod` path in `3scale-sre/3scale-saas`. Every candidate carries the base
