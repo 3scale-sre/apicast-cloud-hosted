@@ -20,7 +20,7 @@
       ],
       "build_args": {},
       "base_inputs": {
-        "IMAGE": "brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8:1.26.0-92@sha256:b51963f391103db55fd44dc0dddf6a656e294e00c7f2e4be347220acd88f72f7"
+        "IMAGE": "brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8:1.26.0-93@sha256:02c5d91752b3471fdc33b96ac8a49116f101edffcd8e5f347fb902db1abc0a2e"
       },
       "checks": [
         [
@@ -47,7 +47,7 @@
       ],
       "build_args": {},
       "base_inputs": {
-        "IMAGE": "brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8:1.26.0-92@sha256:b51963f391103db55fd44dc0dddf6a656e294e00c7f2e4be347220acd88f72f7"
+        "IMAGE": "brew.registry.redhat.io/rh-osbs/3scale-amp2-apicast-gateway-rhel8:1.26.0-93@sha256:02c5d91752b3471fdc33b96ac8a49116f101edffcd8e5f347fb902db1abc0a2e"
       },
       "checks": [
         [
